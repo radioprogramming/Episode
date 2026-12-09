@@ -1,0 +1,17 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="#FFFFFF">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="60dp" android:gravity="center_vertical" android:paddingHorizontal="8dp">
+        <Button android:id="@+id/menu" android:layout_width="56dp" android:layout_height="52dp" android:text="☰" android:textSize="26sp" android:contentDescription="Menu" />
+        <TextView android:id="@+id/title" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="EPISODES" android:textColor="#111111" android:textSize="20sp" android:textStyle="bold" android:gravity="center" />
+        <Button android:id="@+id/make" android:layout_width="88dp" android:layout_height="48dp" android:text="MAKE" android:textColor="#FFFFFF" android:backgroundTint="#238A42" />
+    </LinearLayout>
+    <FrameLayout android:id="@+id/body" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <ScrollView android:id="@+id/scroll" android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true">
+            <LinearLayout android:id="@+id/list" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="8dp" />
+        </ScrollView>
+        <TextView android:id="@+id/empty" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="center" android:gravity="center" android:padding="32dp" android:text="Hold the red button to record.\nRelease to keep the episode." android:textColor="#777777" android:textSize="16sp" />
+    </FrameLayout>
+    <LinearLayout android:id="@+id/footer" android:layout_width="match_parent" android:layout_height="96dp" android:gravity="center" android:orientation="vertical">
+        <Button android:id="@+id/record" android:layout_width="76dp" android:layout_height="68dp" android:text="●" android:textSize="46sp" android:padding="0dp" android:textColor="#D92232" android:contentDescription="Hold to record" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="HOLD TO RECORD" android:textSize="10sp" android:letterSpacing="0.15" />
+    </LinearLayout>
+</LinearLayout>

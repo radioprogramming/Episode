@@ -1,0 +1,15 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="20dp" android:orientation="vertical">
+<TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="SETTINGS" android:textSize="28sp" android:textColor="#111111" android:paddingBottom="32dp" />
+<TextView android:id="@+id/bitLabel" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Bitrate" />
+<SeekBar android:id="@+id/bit" android:layout_width="match_parent" android:layout_height="56dp" android:max="140" />
+<TextView android:id="@+id/normLabel" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Normalization" />
+<SeekBar android:id="@+id/norm" android:layout_width="match_parent" android:layout_height="56dp" android:max="10" />
+<TextView android:id="@+id/overlapLabel" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Overlap" />
+<SeekBar android:id="@+id/overlap" android:layout_width="match_parent" android:layout_height="56dp" android:max="500" />
+<TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Normalization: 0 = off. Higher values recover quiet speech faster. Settings apply to the next MAKE." android:textSize="13sp" android:paddingTop="12dp" />
+<Space android:layout_width="1dp" android:layout_height="0dp" android:layout_weight="1" />
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center">
+<Button android:id="@+id/cancel" android:layout_width="0dp" android:layout_weight="1" android:layout_height="56dp" android:text="CANCEL" android:backgroundTint="#F3B2B7" />
+<Button android:id="@+id/save" android:layout_width="0dp" android:layout_weight="1" android:layout_height="56dp" android:text="SAVE" android:backgroundTint="#B2DAF3" />
+</LinearLayout>
+</LinearLayout>
