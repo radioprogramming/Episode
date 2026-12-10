@@ -1,0 +1,26 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/projectRoot" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="#FFFFFF">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="60dp" android:gravity="center_vertical">
+        <Button android:id="@+id/projectBack" android:layout_width="56dp" android:layout_height="match_parent" android:text="←" android:textSize="28sp" android:contentDescription="Cancel and return" />
+        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="PROJECT" android:textSize="28sp" android:textColor="#111111" android:gravity="center" />
+        <Space android:layout_width="56dp" android:layout_height="1dp" />
+    </LinearLayout>
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Title" android:textSize="26sp" android:labelFor="@id/projectTitle" />
+            <EditText android:id="@+id/projectTitle" android:layout_width="match_parent" android:layout_height="64dp" android:inputType="textCapSentences" android:maxLength="4096" android:singleLine="true" android:saveEnabled="true" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="Author" android:textSize="26sp" android:labelFor="@id/projectAuthor" />
+            <EditText android:id="@+id/projectAuthor" android:layout_width="match_parent" android:layout_height="64dp" android:inputType="textCapWords" android:maxLength="4096" android:singleLine="true" android:saveEnabled="true" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:text="Image" android:textSize="26sp" />
+            <FrameLayout android:id="@+id/imageChooser" android:layout_width="match_parent" android:layout_height="220dp" android:background="#E7EBF2" android:clickable="true" android:focusable="true" android:contentDescription="Choose cover image from gallery or camera">
+                <ImageView android:id="@+id/projectImage" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Project cover" />
+                <TextView android:id="@+id/imageHint" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:text="＋\nChoose image" android:textSize="26sp" android:textColor="#4779C8" />
+            </FrameLayout>
+            <Button android:id="@+id/removeImage" android:layout_width="wrap_content" android:layout_height="48dp" android:text="Remove image" />
+            <TextView android:id="@+id/projectStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13sp" android:accessibilityLiveRegion="polite" />
+        </LinearLayout>
+    </ScrollView>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="72dp" android:padding="8dp">
+        <Button android:id="@+id/projectCancel" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:text="CANCEL" android:backgroundTint="#F3B2B7" />
+        <Button android:id="@+id/projectSave" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:text="SAVE" android:backgroundTint="#B2DAF3" />
+    </LinearLayout>
+</LinearLayout>

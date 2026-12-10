@@ -1,12 +1,16 @@
-# Episode
+# Episode 1.1
 
 Minimal offline Android voice-episode recorder. Kotlin + platform `Activity`, XML layouts and Android widgets. No Compose, AppCompat, AndroidX, third-party UI framework, coroutines, native libraries or network permission.
 
-## Delivery status — please read first
+## Delivery and verification status
 
-This archive contains the implementation source and command-line build setup. **A successful release build has not been verified.** The original build environment stopped responding during the first Gradle build, before compilation results were available. No APK, measured APK size, emulator test results or Samsung device test results are included. The commands below describe the intended reproducible build workflow; they must still be run and any build/device issues resolved before treating this as production-ready software.
+Release 1.1 was successfully built in a Debian 13 x86-64 environment with JDK 21, Android SDK 35, AGP 8.8.2 and Kotlin 2.1.10. R8 minification and resource shrinking ran successfully. The resulting signed APK is **124,913 bytes** (about 122 KiB); Android `apksigner verify --verbose` passed (APK Signature Scheme v2). A clean Ubuntu 24.04 build has not been independently run.
 
-The project is designed for a small APK, but its actual size is not yet measured. R8 code minification and resource shrinking are enabled for release in `app/build.gradle.kts`.
+All **5 host JVM Ogg metadata tests passed**. An additional FFmpeg check recognized TITLE, ARTIST and an attached front-cover JPEG (800×600) in a real Opus fixture rewritten by this implementation. Decoding audio before/after tagging produced identical PCM SHA-256 values. See `TESTING.md` for details.
+
+**No emulator or physical Samsung tests have been performed.** Camera integration, cropping gestures, image quality, audio capture/system encoding and lifecycle behavior still need device qualification. The tests validate the Ogg rewriter with an existing Opus fixture, not a device's MediaCodec output. This is not a claim that every runtime path is tested.
+
+The source archive excludes build caches, SDK/JDK installations, keystores and APK files. An APK may be supplied separately. Its local signing key differs from the one generated on your computer: to update a previously self-built installation without deleting data, rebuild this source using your existing key rather than installing the separately supplied APK.
 
 ## Requirements
 
@@ -118,7 +122,8 @@ All application text is English.
 - **Reorder:** long-press the non-button area of an episode row and drag. Neighboring rows move; holding near a list edge scrolls it. Accessibility actions provide Move up / Move down.
 - **MAKE:** snapshots the current order and settings, moves the episodes into a persistent processing job, clears the draft list and opens RECORDINGS. Return to EPISODES to record another batch while earlier jobs are processed sequentially.
 - **RECORDINGS:** shows job progress; finished recordings support play/pause, deletion with confirmation, and Android share via a temporary read-only content URI. Long-press a failed job to inspect its error and retry it. Failed-job inputs are retained until retry succeeds or the job is explicitly deleted.
-- **Menu:** RECORDINGS, SETTINGS and ABOUT.
+- **Menu:** RECORDINGS, PROJECT, SETTINGS and ABOUT.
+- **CLEAR:** the button to the left of the record button permanently deletes all draft episodes only after CLEAR / cancel confirmation. It never deletes completed recordings or a MAKE job's inputs. It is disabled during recording or reordering.
 - **SETTINGS:** OPUS bitrate 10–150 kbps (default 35); normalization 0–10 (default 0/off); overlap 0–500 ms (default 100). SAVE commits; CANCEL/back discards unsaved edits. Both return to drafts.
 
 Recording stops when the Activity loses the foreground (for example, switching applications), even if the finger has not explicitly released. Export processing can continue in the foreground service. A Stop action is also included in the active recording notification. Paused playback is not continued when switching screens or leaving the Activity.
@@ -160,6 +165,34 @@ files/work-<uuid>/              # temporary processing files
 
 Draft playback temporarily wraps PCM in a WAV file in the app cache. No broad storage permission is requested. Sharing is through a custom read-only `ContentProvider`, restricted to recording UUID filenames and Android URI grants. It does not expose arbitrary paths. **Uninstalling or clearing app data deletes all drafts and recordings.** Share important outputs to another application or storage location first.
 
+## Project attributes and cover images (1.1)
+
+Open **Menu → PROJECT**. Title and Author are editable text fields. Tap the image area and choose **Gallery** (Android's document picker) or **Camera** (the installed camera application). Camera capture writes a full-resolution image into a dedicated private cache session through a restricted provider, not the small thumbnail returned in Intent data. This app does not request CAMERA permission because the external camera app performs capture. No broad gallery/storage permission is needed.
+
+Both paths open a separate **CROP IMAGE** Activity. Drag any of the four corner handles to resize the black rectangle; drag inside to move it. There is no enforced aspect ratio. Tap **OK** to apply or **CANCEL** to keep the prior cover. The preview is sampled for responsive display, but the selected rectangle is mapped back to the **original image pixel coordinates**, including EXIF rotations and mirrors. The export decodes the selected original-resolution region with sample size 1, not the preview. Consequently, a small crop from a large photograph retains that region's source detail.
+
+After cropping, images with a longest side above 800 pixels are reduced with an in-project, antialiased, separable **Lanczos-3** filter. Smaller crops are not upscaled. Output is JPEG at quality 94. This is a small Kotlin implementation, not a bundled imaging library. Gallery formats must be supported by the device's BitmapFactory/BitmapRegionDecoder. Unsupported formats and memory exhaustion produce an error rather than silently exporting from a low-resolution preview. Very large crops can still exceed the Android app heap; select a smaller region in that case. The original file import limit is 256 MB.
+
+The PROJECT screen previews the result and also offers **Remove image**. Changes are provisional until **SAVE**. **CANCEL**, the top back arrow, and Android Back discard unsaved text/image edits and return to episodes. Cancelling the crop or camera does not replace the current provisional cover. The settings persist between MAKE calls and app restarts; MAKE does not clear them.
+
+Each MAKE snapshots Title, Author and an immutable cover reference into its persistent job. Editing PROJECT while an earlier job encodes therefore affects only subsequent MAKE calls. Existing state files from version 1.0 are accepted; missing project attributes default to empty values. Existing completed Ogg files are not retagged retroactively.
+
+### Ogg/Opus metadata
+
+After system encoding, a streaming Ogg-page rewriter replaces the OpusTags packet, with UTF-8 comments:
+
+| Project field | Standard comment |
+| --- | --- |
+| Title | `TITLE` |
+| Author | `ARTIST` |
+| Image | `METADATA_BLOCK_PICTURE` — base64 FLAC picture block, type 3/front cover, MIME `image/jpeg` |
+
+Empty fields are omitted. The rewriter handles multi-page comments/covers, recalculates Ogg CRCs and page sequence numbers, and preserves audio packets and granule positions. This is a single-stream Opus writer, not a general chained/multiplexed Ogg editor. The metadata is embedded directly in the shared `.ogg`; no sidecar file is needed.
+
+**Player support varies.** Players that implement Opus comments and embedded pictures can display these fields. It is not possible to guarantee display in every Ogg-capable player; some ignore covers or metadata, and messaging apps may show their own UI. ARTIST is the conventional author/performer field, not a guarantee that all players label it “Author.”
+
+Immutable saved JPEGs are stored at `files/covers/<uuid>.jpg`; project data and per-job snapshots are in `files/state.json`. Camera/import/crop scratch files live in private cache sessions. Normal SAVE/CANCEL cleans the session; process death can leave cache files that Android may reclaim. These are all removed by clearing app data or uninstalling.
+
 ## Source map
 
 ```text
@@ -171,7 +204,13 @@ app/src/main/java/org/episode/
   Store.kt              models, atomic persistence and recovery
   WaveView.kt           compact waveform drawing
   ShareProvider.kt      read-only recording sharing
-app/src/main/res/layout/ main.xml, row.xml, settings.xml
+  Project.kt            immutable project metadata model
+  ImageActivities.kt    PROJECT and CROP activities, picker/camera workflow
+  CropView.kt           crop rectangle and corner gestures
+  Images.kt             EXIF mapping, original region decode, Lanczos-3
+  CameraProvider.kt     narrowly scoped full-resolution camera output
+  OggTags.kt            Opus comments, picture blocks, Ogg pagination/CRC
+app/src/main/res/layout/ main.xml, row.xml, settings.xml, project.xml, crop.xml
 app/src/main/res/drawable/ vector icons
 app/build.gradle.kts    Android settings, R8 and resource shrinking
 scripts/build.sh        console SDK setup, release build and APK reporting
@@ -183,7 +222,15 @@ Platform widgets inherit `android:style/Theme.Material.Light.NoActionBar`, a bui
 
 ## Validation checklist before relying on this build
 
-There are no automated tests in this delivery. In particular, verify:
+Host JVM tests for the Ogg rewriter are included (JUnit is a test-only dependency):
+
+```bash
+export ANDROID_HOME="${ANDROID_HOME:-$PWD/.toolchain/android-sdk}"
+bash ./gradlew --no-daemon :app:testReleaseUnitTest
+# HTML report: app/build/reports/tests/testReleaseUnitTest/index.html
+```
+
+They check large multi-page covers, UTF-8 title/artist, picture structure, page sequences and CRCs, exact lacing boundaries, replacement of existing multi-page comments, audio sharing the original comment page, checksum rejection, and a real OPUS/JPEG fixture. The image/camera/crop UI still requires device testing. In particular, verify:
 
 1. Clean release build on both Linux distributions; `apksigner verify`; actual APK size.
 2. Install and launch on S22 Ultra; safe insets on its installed One UI/Android version.
@@ -203,4 +250,9 @@ There are no automated tests in this delivery. In particular, verify:
 8. Telegram/other target-app sharing, receiving-app file access, deletion confirmation and no access to unrelated files.
 9. Low disk space, process death, damaged state, Samsung battery restrictions and Android foreground-service time limits.
 
-This source is an implementation starting point, not a claim of completed device qualification.
+10. PROJECT SAVE/CANCEL/back, rotation and process recreation; persistence after relaunch; editing PROJECT while a previous MAKE is encoding.
+11. Camera and gallery cancellation; JPEG EXIF rotations/mirrors; portrait/landscape photos; small original-resolution crops from 4000×3000 inputs; crops below 800 pixels; unsupported files and memory errors.
+12. Inspect TITLE/ARTIST and embedded JPEG in independent players; confirm a different app can read the shared file after this app returns to the background.
+13. CLEAR on an empty/long list, cancel confirmation, confirm deletion, and ensure pending MAKE jobs and project attributes remain intact.
+
+This source is not a claim of completed device qualification.

@@ -10,6 +10,9 @@
         <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
+        <activity android:name=".ProjectActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".CropActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" />
+        <provider android:name=".CameraProvider" android:authorities="org.episode.camera" android:exported="false" android:grantUriPermissions="true" />
         <service android:name=".WorkService" android:exported="false" android:foregroundServiceType="microphone|mediaProcessing|dataSync" />
         <provider android:name=".ShareProvider" android:authorities="org.episode.share" android:exported="false" android:grantUriPermissions="true" />
     </application>

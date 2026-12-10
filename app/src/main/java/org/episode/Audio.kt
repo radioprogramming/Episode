@@ -106,7 +106,17 @@ object Audio {
             val bars=peaks(mix)
             val part=File(Store.root,"recordings/${job.id}.part")
             encode(mix,part,job.options.bitrate,cancelled){progress(55+it*44/100)}
-            check(part.renameTo(Store.ogg(job.id))) {"Cannot commit output"}
+            val picture = if(job.project.cover.isNotEmpty()) {
+                val image = File(Store.root,"covers/${job.project.cover}")
+                require(image.isFile) {"Project cover is missing"}
+                val bounds = android.graphics.BitmapFactory.Options().apply {inJustDecodeBounds=true}
+                android.graphics.BitmapFactory.decodeFile(image.path,bounds)
+                OggTags.Picture(image.readBytes(),bounds.outWidth,bounds.outHeight)
+            } else null
+            val tagged = File(work,"tagged.ogg")
+            OggTags.rewrite(part,tagged,job.project.title,job.project.author,picture)
+            check(tagged.renameTo(Store.ogg(job.id))) {"Cannot commit output"}
+            part.delete()
             return samples to bars
         } finally { work.deleteRecursively() }
     }

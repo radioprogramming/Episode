@@ -19,12 +19,12 @@ data class Clip(val id: String, var samples: Long = 0, var peaks: IntArray = int
     fun json() = JSONObject().put("id",id).put("samples",samples).put("peaks",JSONArray(peaks.toList()))
     companion object { fun read(j: JSONObject): Clip { val a=j.getJSONArray("peaks"); return Clip(j.getString("id"),j.getLong("samples"),IntArray(a.length()){a.getInt(it)}) } }
 }
-data class Job(val id: String, val clips: List<Clip>, val options: Options, var state: String = "queued", var progress: Int = 0, var samples: Long = 0, var peaks: IntArray = intArrayOf(), var error: String = "") {
-    fun json() = JSONObject().put("id",id).put("clips",JSONArray(clips.map{it.json()})).put("options",options.json()).put("state",state).put("samples",samples).put("peaks",JSONArray(peaks.toList())).put("error",error)
+data class Job(val id: String, val clips: List<Clip>, val options: Options, var state: String = "queued", var progress: Int = 0, var samples: Long = 0, var peaks: IntArray = intArrayOf(), var error: String = "", val project: Project = Project()) {
+    fun json() = JSONObject().put("id",id).put("clips",JSONArray(clips.map{it.json()})).put("options",options.json()).put("state",state).put("samples",samples).put("peaks",JSONArray(peaks.toList())).put("error",error).put("project",project.json())
     companion object {
         fun read(j: JSONObject): Job {
             val a=j.getJSONArray("clips"); val p=j.getJSONArray("peaks")
-            return Job(j.getString("id"),List(a.length()){Clip.read(a.getJSONObject(it))},Options.read(j.getJSONObject("options")),j.getString("state").let{if(it=="working") "queued" else it},0,j.optLong("samples"),IntArray(p.length()){p.getInt(it)},j.optString("error"))
+            return Job(j.getString("id"),List(a.length()){Clip.read(a.getJSONObject(it))},Options.read(j.getJSONObject("options")),j.getString("state").let{if(it=="working") "queued" else it},0,j.optLong("samples"),IntArray(p.length()){p.getInt(it)},j.optString("error"),Project.read(j.optJSONObject("project")))
         }
     }
 }
@@ -35,6 +35,7 @@ object Store {
     val clips = mutableListOf<Clip>()
     val jobs = mutableListOf<Job>()
     var options = Options()
+    var project = Project()
     var recording: Clip? = null
     var level = 0
     var message = ""
@@ -45,12 +46,13 @@ object Store {
     @Synchronized fun init(context: Context) {
         if(initialized) return
         root=context.filesDir
-        File(root,"clips").mkdirs(); File(root,"recordings").mkdirs()
+        File(root,"covers").mkdirs(); File(root,"clips").mkdirs(); File(root,"recordings").mkdirs()
         val f=AtomicFile(File(root,"state.json"))
         if(f.baseFile.exists()) {
             // Never silently overwrite a damaged manifest.
             val j=JSONObject(f.openRead().bufferedReader().use{it.readText()})
             options=Options.read(j.getJSONObject("options"))
+            project=Project.read(j.optJSONObject("project"))
             val c=j.getJSONArray("clips"); repeat(c.length()){ clips.add(Clip.read(c.getJSONObject(it))) }
             val q=j.getJSONArray("jobs"); repeat(q.length()){ jobs.add(Job.read(q.getJSONObject(it))) }
             clips.removeAll{ !pcm(it.id).exists() || pcm(it.id).length()<2 }
@@ -66,13 +68,24 @@ object Store {
         initialized=true; save()
     }
     @Synchronized fun save() {
-        val j=JSONObject().put("options",options.json()).put("clips",JSONArray(clips.map{it.json()})).put("jobs",JSONArray(jobs.map{it.json()}))
+        val j=JSONObject().put("options",options.json()).put("project",project.json()).put("clips",JSONArray(clips.map{it.json()})).put("jobs",JSONArray(jobs.map{it.json()}))
         val a=AtomicFile(File(root,"state.json")); val out=a.startWrite()
         try { out.write(j.toString().toByteArray()); a.finishWrite(out); revision++ } catch(e:Exception){a.failWrite(out);throw e}
     }
+    @Synchronized fun clearDrafts() {
+        check(recording == null) { "Stop recording first" }
+        val old = clips.toList()
+        clips.clear()
+        try { save() } catch(e: Exception) { clips.addAll(old); throw e }
+        old.forEach { pcm(it.id).delete() }
+    }
+    @Synchronized fun cleanCovers() {
+        val used = jobs.map { it.project.cover }.toSet() + project.cover
+        File(root, "covers").listFiles()?.filter { it.name !in used }?.forEach { it.delete() }
+    }
     @Synchronized fun make(): Job? {
         if(recording!=null || clips.isEmpty()) return null
-        val old=clips.toList(); val job=Job(newId(),old,options)
+        val old=clips.toList(); val job=Job(newId(),old,options,project=project)
         jobs.add(job); clips.clear()
         try {save()} catch(e:Exception){jobs.remove(job);clips.addAll(old);throw e}
         return job

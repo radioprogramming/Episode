@@ -72,6 +72,11 @@ class MainActivity: Activity() {
         };view.requestApplyInsets()
     }
     private fun show(next: String) {
+        if(next=="project") {
+            stopPlayer()
+            startActivity(Intent(this, ProjectActivity::class.java))
+            return
+        }
         stopPlayer();screen=next;version=-1;rows.clear()
         if(next=="settings"){settings();return}
         if(next=="about") {
@@ -92,13 +97,23 @@ class MainActivity: Activity() {
         findViewById<Button>(R.id.menu).apply{
             text=if(isDraft)"☰" else "←";contentDescription=if(isDraft)"Menu" else "Back to episodes"
             setOnClickListener {if(!isDraft)show("episodes")else PopupMenu(this@MainActivity,this).apply{
-                menu.add("RECORDINGS");menu.add("SETTINGS");menu.add("ABOUT")
+                menu.add("RECORDINGS");menu.add("PROJECT");menu.add("SETTINGS");menu.add("ABOUT")
                 setOnMenuItemClickListener{show(it.title.toString().lowercase());true};show()
             }}
         }
         make.setOnClickListener {
             stopPlayer()
             try {if(Store.make()!=null){service("WORK");show("recordings")}}catch(e:Exception){toast("Cannot create job: ${e.message}")}
+        }
+        findViewById<Button>(R.id.clear).setOnClickListener {
+            if(touchHeld || dragging!=null || synchronized(Store){Store.recording!=null}) return@setOnClickListener
+            AlertDialog.Builder(this).setTitle("Clear all episodes?")
+                .setMessage("All draft episodes will be permanently deleted. Recordings and processing jobs are not affected.")
+                .setPositiveButton("CLEAR") { _, _ ->
+                    if(!touchHeld && dragging==null) try {
+                        stopPlayer(); Store.clearDrafts(); version=-1; refresh()
+                    } catch(e:Exception) { toast("Cannot clear episodes: ${e.message}") }
+                }.setNegativeButton("cancel", null).show()
         }
         record.setOnTouchListener {v,event->
             when(event.actionMasked) {
@@ -158,6 +173,7 @@ class MainActivity: Activity() {
             if(Store.message.isNotEmpty()){toast(Store.message);Store.message=""}
             make.isEnabled=Store.clips.isNotEmpty() && Store.recording==null && !touchHeld && dragging==null
             record.isEnabled=dragging==null
+            findViewById<Button>(R.id.clear).isEnabled=Store.clips.isNotEmpty() && Store.recording==null && !touchHeld && dragging==null
             if(version!=Store.revision && dragging==null){rebuild();version=Store.revision}
             if(screen=="episodes") {
                 Store.clips.forEach{clip->

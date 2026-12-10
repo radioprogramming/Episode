@@ -1,0 +1,9 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/cropRoot" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="#FFFFFF">
+    <TextView android:layout_width="match_parent" android:layout_height="56dp" android:text="CROP IMAGE" android:textSize="24sp" android:gravity="center" />
+    <TextView android:id="@+id/cropStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="12dp" android:gravity="center" android:text="Drag corners to select an area. Drag inside to move." android:accessibilityLiveRegion="polite" />
+    <org.episode.CropView android:id="@+id/cropView" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:contentDescription="Image crop rectangle. Drag any corner to resize." />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="64dp" android:padding="6dp">
+        <Button android:id="@+id/cropCancel" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:text="CANCEL" />
+        <Button android:id="@+id/cropOk" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:text="OK" />
+    </LinearLayout>
+</LinearLayout>
