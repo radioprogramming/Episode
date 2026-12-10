@@ -1,14 +1,12 @@
-# Episode 1.1
+# Episode 1.3
 
 Minimal offline Android voice-episode recorder. Kotlin + platform `Activity`, XML layouts and Android widgets. No Compose, AppCompat, AndroidX, third-party UI framework, coroutines, native libraries or network permission.
 
 ## Delivery and verification status
 
-Release 1.1 was successfully built in a Debian 13 x86-64 environment with JDK 21, Android SDK 35, AGP 8.8.2 and Kotlin 2.1.10. R8 minification and resource shrinking ran successfully. The resulting signed APK is **124,913 bytes** (about 122 KiB); Android `apksigner verify --verbose` passed (APK Signature Scheme v2). A clean Ubuntu 24.04 build has not been independently run.
+Version 1.3 resolves seek/reorder gesture conflicts, constrains floating rows to vertical movement and preserves silence when seeking a paused/idle recording. Release assembly (including R8/resource shrinking) succeeded and all **15 host JVM tests passed** in the Debian 13/JDK 21 environment. The signed APK is **133,637 bytes** (about 131 KiB), and `apksigner verify --verbose` passed. A clean Ubuntu 24.04 build was not independently run. See `CHANGELOG.md` and `TESTING.md` for details.
 
-All **5 host JVM Ogg metadata tests passed**. An additional FFmpeg check recognized TITLE, ARTIST and an attached front-cover JPEG (800×600) in a real Opus fixture rewritten by this implementation. Decoding audio before/after tagging produced identical PCM SHA-256 values. See `TESTING.md` for details.
-
-**No emulator or physical Samsung tests have been performed.** Camera integration, cropping gestures, image quality, audio capture/system encoding and lifecycle behavior still need device qualification. The tests validate the Ogg rewriter with an existing Opus fixture, not a device's MediaCodec output. This is not a claim that every runtime path is tested.
+**No emulator or physical Samsung tests have been performed.** Continuous seeking, gesture arbitration/reorder, camera integration, cropping, audio capture/system encoding and lifecycle behavior still need device qualification. Host tests exercise the Android-independent seek queue, gesture classifier and Ogg rewriter, not MediaPlayer or touchscreen event dispatch.
 
 The source archive excludes build caches, SDK/JDK installations, keystores and APK files. An APK may be supplied separately. Its local signing key differs from the one generated on your computer: to update a previously self-built installation without deleting data, rebuild this source using your existing key rather than installing the separately supplied APK.
 
@@ -119,7 +117,7 @@ For long background exports, check Settings → Apps → Episode → Battery and
 All application text is English.
 
 - **EPISODES:** hold the red button to capture mono microphone audio; release to finish. A live row shows elapsed time and waveform history. Finished rows show a compact waveform, play/pause and delete with confirmation.
-- **Reorder:** long-press the non-button area of an episode row and drag. Neighboring rows move; holding near a list edge scrolls it. Accessibility actions provide Move up / Move down.
+- **Reorder:** hold still on the waveform or non-button area of an episode row until it floats, then move vertically. Neighboring rows move; holding near a list edge scrolls it. Accessibility actions provide Move up / Move down.
 - **MAKE:** snapshots the current order and settings, moves the episodes into a persistent processing job, clears the draft list and opens RECORDINGS. Return to EPISODES to record another batch while earlier jobs are processed sequentially.
 - **RECORDINGS:** shows job progress; finished recordings support play/pause, deletion with confirmation, and Android share via a temporary read-only content URI. Long-press a failed job to inspect its error and retry it. Failed-job inputs are retained until retry succeeds or the job is explicitly deleted.
 - **Menu:** RECORDINGS, PROJECT, SETTINGS and ABOUT.
@@ -165,6 +163,31 @@ files/work-<uuid>/              # temporary processing files
 
 Draft playback temporarily wraps PCM in a WAV file in the app cache. No broad storage permission is requested. Sharing is through a custom read-only `ContentProvider`, restricted to recording UUID filenames and Android URI grants. It does not expose arbitrary paths. **Uninstalling or clearing app data deletes all drafts and recordings.** Share important outputs to another application or storage location first.
 
+## Seeking and reordering (1.3)
+
+All completed episodes and completed RECORDINGS have interactive waveforms. The non-button row area also maps touches to the waveform's horizontal range. Play/Pause, Share and Delete buttons keep their own actions.
+
+- Tap to place the playback cursor. With no audio playing, this **does not start audio or prepare an inactive player**. Press Play afterward to start from that position.
+- Horizontal dragging scrubs the cursor. A paused player stays paused. If playback is running, it continues at the new position; touching another recording while playback is running switches the playing file.
+- One asynchronous native seek can be active at a time, with only the newest waiting target retained. Seek completion respects the current Play/Pause intent; a delayed callback must not restart a paused player.
+- Cursor positions are remembered per file during the Activity session and included in Android saved-instance state. They are not permanent project metadata. Leaving the screen stops playback but retains the cursor in this session.
+- Natural end-of-file stops audio. Seeking after completion does not automatically restart it.
+
+### Gesture arbitration for episodes
+
+The platform's touch-slop threshold and long-press timeout distinguish intent:
+
+1. **Short stationary tap:** seek on release.
+2. **Significant horizontal movement:** scrub. Once this gesture is recognized, it stays a scrub until release, even if the finger later stops moving for a long time. Release and hold again to intentionally reorder.
+3. **Hold still within the touch-slop tolerance:** enter reorder, including when holding the middle of the waveform. A pending stationary hold does not seek first, so simply picking up an episode does not move its cursor.
+4. **Vertical movement before long-press/scrub recognition:** yield to vertical list scrolling.
+
+Once picked up, a snapshot of the row floats at a **fixed X coordinate**. Only Y follows the finger. Neighboring rows move to open an insertion gap; holding near the top/bottom edge auto-scrolls the list. Release drops the row and saves the order. Cancel/interruption also ends the drag and saves the current order. Entering reorder stops playback, retaining its cursor.
+
+Live microphone rows and in-progress/failed exports cannot seek/reorder. The waveform shows a cursor and played-region coloring. Keyboard arrows and Android accessibility progress actions seek without changing the transport state; episode accessibility Move up / Move down actions remain available.
+
+The lower HOLD TO RECORD label remains removed; record and CLEAR both have a 52 dp layout height.
+
 ## Project attributes and cover images (1.1)
 
 Open **Menu → PROJECT**. Title and Author are editable text fields. Tap the image area and choose **Gallery** (Android's document picker) or **Camera** (the installed camera application). Camera capture writes a full-resolution image into a dedicated private cache session through a restricted provider, not the small thumbnail returned in Intent data. This app does not request CAMERA permission because the external camera app performs capture. No broad gallery/storage permission is needed.
@@ -202,7 +225,9 @@ app/src/main/java/org/episode/
   WorkService.kt        microphone thread and export queue executor
   Audio.kt              normalization, crossfades, WAV preview, OPUS/Ogg
   Store.kt              models, atomic persistence and recovery
-  WaveView.kt           compact waveform drawing
+  WaveView.kt           compact waveform drawing and touch/accessibility seeking
+  SeekRequests.kt       bounded asynchronous seek queue and time mapping
+  HoldIntent.kt         stationary hold vs horizontal scrub vs vertical scroll
   ShareProvider.kt      read-only recording sharing
   Project.kt            immutable project metadata model
   ImageActivities.kt    PROJECT and CROP activities, picker/camera workflow
@@ -222,7 +247,7 @@ Platform widgets inherit `android:style/Theme.Material.Light.NoActionBar`, a bui
 
 ## Validation checklist before relying on this build
 
-Host JVM tests for the Ogg rewriter are included (JUnit is a test-only dependency):
+Host JVM tests for the Ogg rewriter, seek-request queue and gesture classifier are included (JUnit is a test-only dependency):
 
 ```bash
 export ANDROID_HOME="${ANDROID_HOME:-$PWD/.toolchain/android-sdk}"
@@ -230,7 +255,7 @@ bash ./gradlew --no-daemon :app:testReleaseUnitTest
 # HTML report: app/build/reports/tests/testReleaseUnitTest/index.html
 ```
 
-They check large multi-page covers, UTF-8 title/artist, picture structure, page sequences and CRCs, exact lacing boundaries, replacement of existing multi-page comments, audio sharing the original comment page, checksum rejection, and a real OPUS/JPEG fixture. The image/camera/crop UI still requires device testing. In particular, verify:
+They check large multi-page covers, UTF-8 title/artist, picture structure, page sequences and CRCs, exact lacing boundaries, replacement of existing multi-page comments, audio sharing the original comment page, checksum rejection, and a real OPUS/JPEG fixture. The seek tests check coalescing, preparation-time requests, reset when switching files, bounds/invalid input and millisecond mapping. Gesture tests cover stationary holds, scrubbing that cannot accidentally become reorder, early vertical scrolling and reset on a new touch. MediaPlayer and the touch/image/camera/crop UI still require device testing. In particular, verify:
 
 1. Clean release build on both Linux distributions; `apksigner verify`; actual APK size.
 2. Install and launch on S22 Ultra; safe insets on its installed One UI/Android version.
@@ -254,5 +279,8 @@ They check large multi-page covers, UTF-8 title/artist, picture structure, page 
 11. Camera and gallery cancellation; JPEG EXIF rotations/mirrors; portrait/landscape photos; small original-resolution crops from 4000×3000 inputs; crops below 800 pixels; unsupported files and memory errors.
 12. Inspect TITLE/ARTIST and embedded JPEG in independent players; confirm a different app can read the shared file after this app returns to the background.
 13. CLEAR on an empty/long list, cancel confirmation, confirm deletion, and ensure pending MAKE jobs and project attributes remain intact.
+
+14. Tap and continuously drag at the left/middle/right of both episode and recording waveforms; test playing, paused, never-opened and completed files, rapid direction changes, file switching and sub-second episodes. Paused/idle touches must stay silent; Play must start at the selected position. While playing, release/cancel must not pause playback.
+15. Seek during WAV preparation, leave the screen during preparation/seeking, delete a file after scrubbing, and verify no delayed callback starts an obsolete file. Check stationary hold-to-reorder from the waveform center, horizontal scrub followed by a long pause (must not reorder), vertical scrolling before timeout, fixed-X floating rows, insertion gaps, edge auto-scroll, drop and interruption.
 
 This source is not a claim of completed device qualification.

@@ -1,5 +1,27 @@
 # Changes
 
+## 1.3
+
+- Unified waveform and non-button row gestures: a stationary platform long-press starts episode reorder even from the middle of its waveform.
+- Significant horizontal movement locks scrubbing for the rest of that touch; subsequent pauses do not accidentally become reorder. Early vertical movement returns the gesture to list scrolling.
+- A stationary hold does not first seek: episode taps commit on release, horizontal scrubs commit as soon as the gesture is recognized.
+- Replaced the unconstrained native drag shadow with an in-app floating row whose X is fixed and only Y follows the finger; retained animated gap insertion and edge auto-scroll.
+- Seeking preserves the transport state. Paused/idle seeking changes the cursor without starting audio; seek completion checks the current Play/Pause intent before starting anything.
+- Cursor positions are retained per file during the Activity session and included in saved-instance state. Play starts at the selected cursor.
+- Added stationary/scrub/scroll gesture-arbitration unit tests.
+
+## 1.2
+
+- All finished episode and recording waveforms now support tap-to-seek and continuous horizontal drag-to-seek.
+- Seeking always plays/resumes the selected file. Existing playback is not deliberately paused during seeks.
+- Seek requests are coalesced: only one native asynchronous seek is active, and the newest pending finger position replaces older pending positions.
+- A seek requested while preparing a file is retained and applied after preparation; dragging does not recreate the player or WAV preview.
+- Waveform gestures take precedence over scrolling and row reordering. Use the non-waveform row area to scroll/long-press for reorder.
+- Playback position is indicated directly on the waveform; keyboard and accessibility progress actions are supported.
+- Retained completed playback can seek without preparing the file again.
+- Removed the HOLD TO RECORD label below the record control. Record and CLEAR controls now both have a layout height of 52 dp.
+- Added host-side seek queue, clamping and time-mapping tests.
+
 ## 1.1
 
 - Added PROJECT to the main menu, with Title, Author, cover preview, SAVE and CANCEL.

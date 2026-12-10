@@ -32,6 +32,15 @@ class MainActivity: Activity() {
     private var playing: String?=null
     private var preparing: String?=null
     private var playToken=0
+    private val seekRequests=SeekRequests()
+    private var activeScrub: String?=null
+    private var playbackEnded=false
+    private var playWhenReady=false
+    private val cursors=mutableMapOf<String,Float>()
+    private var lastRawY=0f
+    private var floating:ImageView?=null
+    private var dragBitmap:android.graphics.Bitmap?=null
+    private var dragOffset=0f
     private val playbackWorker=Executors.newSingleThreadExecutor()
     private var tempWave: File?=null
     private var resumed=false
@@ -48,14 +57,17 @@ class MainActivity: Activity() {
         super.onCreate(savedInstanceState)
         try{Store.init(this)}catch(e:Exception){AlertDialog.Builder(this).setTitle("Cannot open library").setMessage("Stored state could not be read. No files were overwritten. ${e.message}").setPositiveButton("Close"){_,_->finish()}.setCancelable(false).show();return}
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        savedInstanceState?.getBundle("cursors")?.let { b -> for(key in b.keySet())cursors[key]=b.getFloat(key) }
         screen=savedInstanceState?.getString("screen")?:"episodes"
         if(screen=="settings")screen="episodes"
         show(screen)
         if(synchronized(Store){Store.jobs.any{it.state=="queued"}})service("WORK")
     }
-    override fun onSaveInstanceState(outState: Bundle) {outState.putString("screen",screen);super.onSaveInstanceState(outState)}
+    override fun onSaveInstanceState(outState: Bundle) {rememberCursor();outState.putString("screen",screen)
+        outState.putBundle("cursors",Bundle().apply{cursors.forEach{(id,pos)->putFloat(id,pos)}})
+        super.onSaveInstanceState(outState)}
     override fun onResume(){super.onResume();resumed=true;if(::list.isInitialized){handler.removeCallbacks(tick);handler.post(tick)}}
-    override fun onPause(){resumed=false;handler.removeCallbacks(tick);stopHold();stopPlayer();super.onPause()}
+    override fun onPause(){finishReorder();resumed=false;handler.removeCallbacks(tick);stopHold();stopPlayer();super.onPause()}
     override fun onDestroy(){handler.removeCallbacksAndMessages(null);stopPlayer();playbackWorker.shutdown();super.onDestroy()}
     override fun onBackPressed(){if(screen!="episodes")show("episodes")else super.onBackPressed()}
     private fun dp(n: Int)=(n*resources.displayMetrics.density).roundToInt()
@@ -128,19 +140,6 @@ class MainActivity: Activity() {
             }
         }
         record.setOnClickListener{toast("Hold to record; release to keep")}
-        scroll.setOnDragListener{_,event->
-            when(event.action) {
-                DragEvent.ACTION_DRAG_STARTED->dragging!=null
-                DragEvent.ACTION_DRAG_LOCATION->{dragY=event.y;moveDragged();true}
-                DragEvent.ACTION_DROP->true
-                DragEvent.ACTION_DRAG_ENDED->{
-                    dragging?.let{rows[it]?.visibility=View.VISIBLE};dragging=null
-                    handler.removeCallbacks(autoScroll)
-                    synchronized(Store){Store.save()};version=-1;refresh();true
-                }
-                else->true
-            }
-        }
         refresh()
         handler.removeCallbacks(tick);if(resumed)handler.post(tick)
     }
@@ -174,7 +173,7 @@ class MainActivity: Activity() {
             make.isEnabled=Store.clips.isNotEmpty() && Store.recording==null && !touchHeld && dragging==null
             record.isEnabled=dragging==null
             findViewById<Button>(R.id.clear).isEnabled=Store.clips.isNotEmpty() && Store.recording==null && !touchHeld && dragging==null
-            if(version!=Store.revision && dragging==null){rebuild();version=Store.revision}
+            if(version!=Store.revision && dragging==null && activeScrub==null){rebuild();version=Store.revision}
             if(screen=="episodes") {
                 Store.clips.forEach{clip->
                     val row=rows[clip.id]?:return@forEach
@@ -200,19 +199,12 @@ class MainActivity: Activity() {
         empty.text=if(draft)"Hold the red button to record.\nRelease to keep the episode." else "No recordings yet.\nRecord episodes, then tap MAKE."
         if(draft)Store.clips.forEachIndexed{index,clip->
             val row=addRow(clip.id)
+            bindWave(row,clip.id,false)
             row.findViewById<TextView>(R.id.label).text="EPISODE ${index+1} · hold to reorder"
             row.findViewById<Button>(R.id.play).setOnClickListener{play(clip.id,false)}
             row.findViewById<Button>(R.id.delete).setOnClickListener{confirm("Delete episode?"){
                 stopPlayer();synchronized(Store){Store.clips.remove(clip);Store.save();Store.pcm(clip.id).delete()};version=-1;refresh()
             }}
-            row.setOnLongClickListener{
-                if(Store.recording!=null || touchHeld) false else {
-                    stopPlayer();dragging=clip.id
-                    val ok=row.startDragAndDrop(ClipData.newPlainText("episode",clip.id),View.DragShadowBuilder(row),clip.id,0)
-                    if(ok){row.visibility=View.INVISIBLE;handler.post(autoScroll)}else dragging=null
-                    ok
-                }
-            }
             row.accessibilityDelegate=object: View.AccessibilityDelegate(){
                 override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo){super.onInitializeAccessibilityNodeInfo(host,info);info.addAction(AccessibilityNodeInfo.AccessibilityAction(1001,"Move up"));info.addAction(AccessibilityNodeInfo.AccessibilityAction(1002,"Move down"))}
                 override fun performAccessibilityAction(host:View,action:Int,args:Bundle?):Boolean {
@@ -221,6 +213,7 @@ class MainActivity: Activity() {
             }
         }else Store.jobs.forEachIndexed{index,job->
             val row=addRow(job.id);val done=job.state=="done"
+            if(done)bindWave(row,job.id,true)
             row.findViewById<TextView>(R.id.label).text="RECORDING ${index+1} · ${job.options.bitrate} kbps"
             row.findViewById<View>(R.id.wave).visibility=if(done)View.VISIBLE else View.GONE
             row.findViewById<View>(R.id.progress).visibility=if(done)View.GONE else View.VISIBLE
@@ -248,16 +241,99 @@ class MainActivity: Activity() {
         row.findViewById<Button>(R.id.delete).apply{text="";setCompoundDrawablesWithIntrinsicBounds(0,R.drawable.ic_trash,0,0);compoundDrawablePadding=0;gravity=Gravity.CENTER;setPadding(dp(10),dp(14),dp(10),0)}
         list.addView(row);rows[id]=row;return row
     }
+    private fun bindWave(row:View,id:String,final:Boolean) {
+        row.findViewById<WaveView>(R.id.wave).apply {
+            canSeek = { dragging==null && !touchHeld && synchronized(Store){Store.recording==null} }
+            onScrubState = { active ->
+                if(active) activeScrub=id else if(activeScrub==id) activeScrub=null
+            }
+            onSeek = { fraction -> seekPlayback(id,final,fraction) }
+            if(!final)onReorder={beginReorder(id,row)}
+        }
+        // Non-button row background shares waveform arbitration; buttons retain their own actions.
+        row.setOnTouchListener { _, event ->
+            val wave=row.findViewById<WaveView>(R.id.wave)
+            val location=IntArray(2);wave.getLocationOnScreen(location)
+            val copy=MotionEvent.obtain(event)
+            copy.setLocation(event.rawX-location[0],event.rawY-location[1])
+            try{wave.onTouchEvent(copy)}finally{copy.recycle()}
+        }
+    }
     private fun updateRow(row:View,id:String,samples:Long,bars:IntArray,live:Boolean) {
-        row.findViewById<Button>(R.id.play).apply{text=when{live->"●";preparing==id->"…";playing==id && player?.isPlaying==true->"Ⅱ";else->"▶"};isEnabled=!live}
+        val ready=playing==id && preparing==null && player!=null
+        val running=if(ready)try{player!!.isPlaying}catch(_:Exception){false}else false
+        row.findViewById<Button>(R.id.play).apply{text=when{live->"●";preparing==id->"…";running->"Ⅱ";else->"▶"};isEnabled=!live}
         row.findViewById<View>(R.id.delete).isEnabled=!live
         val seconds=samples.toDouble()/RATE
-        var pos=0f
-        if(playing==id)try{pos=(player?.currentPosition?:0)/1000f/seconds.toFloat()}catch(_:Exception){}
+        var pos=if(playing==id || preparing==id)seekRequests.indicator?:cursors[id]?:0f else cursors[id]?:0f
+        if(ready && seekRequests.indicator==null)try {
+            val duration=player!!.duration
+            pos=if(playbackEnded)1f else if(duration>0)player!!.currentPosition.toFloat()/duration else 0f
+        }catch(_:Exception){}
+        if(!live)cursors[id]=SeekRequests.normalized(pos)
         row.findViewById<TextView>(R.id.time).text=if(live)"REC · ${duration(seconds)}" else duration(seconds)
-        row.findViewById<WaveView>(R.id.wave).apply{
-            if(live || peaks!==bars || position!=pos || this.live!=live){peaks=if(live && bars.isEmpty())intArrayOf(Store.level) else bars;position=pos;this.live=live;invalidate()}
+        row.findViewById<WaveView>(R.id.wave).apply {
+            val shown=if(isScrubbing)position else SeekRequests.normalized(pos)
+            if(live || peaks!==bars || position!=shown || this.live!=live){peaks=if(live && bars.isEmpty())intArrayOf(Store.level) else bars;position=shown;this.live=live;invalidate()}
         }
+    }
+    override fun dispatchTouchEvent(event:MotionEvent):Boolean {
+        lastRawY=event.rawY
+        if(dragging!=null) {
+            when(event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> updateReorder(event.rawY)
+                MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL -> {
+                    // Clear the original touch target even if its row was moved in the layout.
+                    val cancel=MotionEvent.obtain(event);cancel.action=MotionEvent.ACTION_CANCEL
+                    super.dispatchTouchEvent(cancel);cancel.recycle()
+                    finishReorder()
+                }
+            }
+            return true
+        }
+        return super.dispatchTouchEvent(event)
+    }
+    private fun beginReorder(id:String,row:View):Boolean {
+        if(!resumed || dragging!=null || touchHeld || synchronized(Store){Store.recording!=null})return false
+        val body=findViewById<FrameLayout>(R.id.body)
+        val rowAt=IntArray(2);val bodyAt=IntArray(2)
+        row.getLocationOnScreen(rowAt);body.getLocationOnScreen(bodyAt)
+        val bitmap=android.graphics.Bitmap.createBitmap(row.width.coerceAtLeast(1),row.height.coerceAtLeast(1),android.graphics.Bitmap.Config.ARGB_8888)
+        row.draw(android.graphics.Canvas(bitmap))
+        stopPlayer();dragging=id
+        dragOffset=(lastRawY-rowAt[1]).coerceIn(0f,row.height.toFloat())
+        dragBitmap=bitmap
+        floating=ImageView(this).apply {
+            setImageBitmap(bitmap);alpha=0.93f;elevation=dp(10).toFloat()
+            body.addView(this,FrameLayout.LayoutParams(row.width,row.height))
+            x=(rowAt[0]-bodyAt[0]).toFloat()
+            y=(rowAt[1]-bodyAt[1]).toFloat()
+        }
+        row.visibility=View.INVISIBLE
+        row.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        scroll.requestDisallowInterceptTouchEvent(true)
+        updateReorder(lastRawY);handler.post(autoScroll)
+        return true
+    }
+    private fun updateReorder(rawY:Float) {
+        val scrollAt=IntArray(2);scroll.getLocationOnScreen(scrollAt)
+        dragY=rawY-scrollAt[1]
+        val body=findViewById<FrameLayout>(R.id.body)
+        val bodyAt=IntArray(2);body.getLocationOnScreen(bodyAt)
+        floating?.let{it.y=(rawY-bodyAt[1]-dragOffset).coerceIn(0f,(body.height-it.layoutParams.height).coerceAtLeast(0).toFloat())}
+        moveDragged()
+    }
+    private fun finishReorder() {
+        val id=dragging?:return
+        handler.removeCallbacks(autoScroll)
+        floating?.let{(it.parent as? android.view.ViewGroup)?.removeView(it)}
+        floating=null;dragBitmap?.recycle();dragBitmap=null
+        rows[id]?.visibility=View.VISIBLE
+        dragging=null;activeScrub=null
+        if(::scroll.isInitialized)scroll.requestDisallowInterceptTouchEvent(false)
+        try{synchronized(Store){Store.save()}}catch(e:Exception){toast("Cannot save episode order: ${e.message}")}
+        version=-1
+        if(resumed)refresh()
     }
     private fun moveDragged() {
         val id=dragging?:return
@@ -275,33 +351,100 @@ class MainActivity: Activity() {
             }
         }
     }
+    private fun playbackAllowed() = !touchHeld && dragging==null && synchronized(Store){Store.recording==null}
     private fun play(id:String,final:Boolean) {
-        if(touchHeld || synchronized(Store){Store.recording!=null})return
+        if(!playbackAllowed())return
+        if(preparing==id){playWhenReady=!playWhenReady;return}
         if(playing==id && player!=null) {
-            try{if(player!!.isPlaying)player!!.pause()else player!!.start()}catch(e:Exception){stopPlayer();toast("Playback failed")};return
+            try {
+                playWhenReady=!playWhenReady
+                if(!playWhenReady){player!!.pause();rememberCursor()}
+                else if(playbackEnded){cursors[id]=0f;seekRequests.request(0f);dispatchSeek()}
+                else if(seekRequests.indicator==null)player!!.start()
+            }catch(e:Exception){stopPlayer();toast("Playback failed")}
+            return
         }
-        stopPlayer();val token=playToken;preparing=id
+        startPlayback(id,final,cursors[id],true)
+    }
+    private fun seekPlayback(id:String,final:Boolean,fraction:Float) {
+        if(!playbackAllowed())return
+        cursors[id]=SeekRequests.normalized(fraction)
+        if(preparing==id || playing==id) {
+            seekRequests.request(fraction)
+            if(preparing==null)dispatchSeek()
+        }else if(playWhenReady)startPlayback(id,final,fraction,true)
+        // No active playback: keep only the cursor. Touch never starts an idle player.
+    }
+    /** Coalesce drag events while a native seek is in flight; newest position always wins. */
+    private fun dispatchSeek() {
+        if(preparing!=null)return
+        val p=player?:return
+        val fraction=seekRequests.take()?:return
+        try {
+            playbackEnded=false
+            p.seekTo(SeekRequests.milliseconds(fraction,p.duration),MediaPlayer.SEEK_CLOSEST)
+            // Do not change transport state: an idle/paused player must remain silent.
+        }catch(e:Exception){stopPlayer();toast("Seek failed: ${e.message}")}
+    }
+    private fun startPlayback(id:String,final:Boolean,initialSeek:Float?,autoPlay:Boolean) {
+        stopPlayer()
+        playWhenReady=autoPlay
+        if(initialSeek!=null)seekRequests.request(initialSeek)
+        val token=playToken;preparing=id
         val input=if(final)Store.ogg(id)else Store.pcm(id)
         playbackWorker.execute {
             var temp:File?=null
             try {
                 val source=if(final)input else File.createTempFile("preview-",".wav",cacheDir).also{temp=it;Audio.wav(input,it)}
                 handler.post {
-                    if(token!=playToken || isFinishing){temp?.delete();return@post}
+                    if(token!=playToken || isFinishing || isDestroyed){temp?.delete();return@post}
                     tempWave=temp
                     try {
                         val p=MediaPlayer();player=p;playing=id
                         p.setDataSource(source.path)
-                        p.setOnPreparedListener{if(token==playToken){preparing=null;it.start()}}
-                        p.setOnCompletionListener{stopPlayer()}
-                        p.setOnErrorListener{_,_,_->stopPlayer();toast("Cannot play this file");true}
+                        p.setOnPreparedListener {
+                            if(token==playToken) {
+                                preparing=null
+                                if(seekRequests.indicator!=null)dispatchSeek() else if(playWhenReady)it.start()
+                            }
+                        }
+                        p.setOnSeekCompleteListener {
+                            if(token==playToken)try {
+                                seekRequests.complete()
+                                playbackEnded=false
+                                if(playWhenReady)it.start()
+                                dispatchSeek()
+                            }catch(e:Exception){stopPlayer();toast("Seek failed: ${e.message}")}
+                        }
+                        p.setOnCompletionListener {
+                            if(token==playToken) {
+                                playbackEnded=true
+                                if(seekRequests.indicator!=null)dispatchSeek()
+                                else {playWhenReady=false;cursors[id]=1f}
+                            }
+                        }
+                        p.setOnErrorListener{_,_,_->if(token==playToken){stopPlayer();toast("Cannot play this file")};true}
                         p.prepareAsync()
                     }catch(e:Exception){stopPlayer();toast("Playback failed: ${e.message}")}
                 }
-            }catch(e:Exception){temp?.delete();handler.post{if(token==playToken){preparing=null;toast("Playback failed: ${e.message}")}}}
+            }catch(e:Exception){temp?.delete();handler.post{if(token==playToken){stopPlayer();toast("Playback failed: ${e.message}")}}}
         }
     }
-    private fun stopPlayer(){playToken++;try{player?.release()}catch(_:Exception){};player=null;playing=null;preparing=null;tempWave?.delete();tempWave=null}
+    private fun rememberCursor() {
+        val id=preparing?:playing?:return
+        val target=seekRequests.indicator
+        if(target!=null){cursors[id]=target;return}
+        if(preparing==null)try {
+            val p=player?:return
+            if(p.duration>0)cursors[id]=if(playbackEnded)1f else SeekRequests.normalized(p.currentPosition.toFloat()/p.duration)
+        }catch(_:Exception){}
+    }
+    private fun stopPlayer(){
+        rememberCursor();playWhenReady=false
+        playToken++;seekRequests.clear();playbackEnded=false
+        try{player?.release()}catch(_:Exception){}
+        player=null;playing=null;preparing=null;tempWave?.delete();tempWave=null
+    }
     private fun share(job:Job) {
         val uri=Uri.parse("content://$packageName.share/${job.id}.ogg")
         val i = Intent(Intent.ACTION_SEND).apply {
