@@ -9,22 +9,22 @@ import java.util.UUID
 
 const val RATE = 48000
 fun newId(): String = UUID.randomUUID().toString()
-data class Options(val bitrate: Int = 35, val normalization: Int = 0, val overlap: Int = 100) {
-    fun json() = JSONObject().put("bitrate", bitrate).put("normalization", normalization).put("overlap", overlap)
+data class Options(val bitrate: Int = 35, val normalization: Int = 0, val overlap: Int = 100, val autoProject: Boolean = true) {
+    fun json() = JSONObject().put("bitrate", bitrate).put("normalization", normalization).put("overlap", overlap).put("autoProject", autoProject)
     companion object {
-        fun read(j: JSONObject) = Options(j.optInt("bitrate",35).coerceIn(10,150), j.optInt("normalization",0).coerceIn(0,10), j.optInt("overlap",100).coerceIn(0,500))
+        fun read(j: JSONObject) = Options(j.optInt("bitrate",35).coerceIn(10,150), j.optInt("normalization",0).coerceIn(0,10), j.optInt("overlap",100).coerceIn(0,500), j.optBoolean("autoProject",true))
     }
 }
 data class Clip(val id: String, var samples: Long = 0, var peaks: IntArray = intArrayOf()) {
     fun json() = JSONObject().put("id",id).put("samples",samples).put("peaks",JSONArray(peaks.toList()))
     companion object { fun read(j: JSONObject): Clip { val a=j.getJSONArray("peaks"); return Clip(j.getString("id"),j.getLong("samples"),IntArray(a.length()){a.getInt(it)}) } }
 }
-data class Job(val id: String, val clips: List<Clip>, val options: Options, var state: String = "queued", var progress: Int = 0, var samples: Long = 0, var peaks: IntArray = intArrayOf(), var error: String = "", val project: Project = Project()) {
-    fun json() = JSONObject().put("id",id).put("clips",JSONArray(clips.map{it.json()})).put("options",options.json()).put("state",state).put("samples",samples).put("peaks",JSONArray(peaks.toList())).put("error",error).put("project",project.json())
+data class Job(val id: String, val clips: List<Clip>, val options: Options, var state: String = "queued", var progress: Int = 0, var samples: Long = 0, var peaks: IntArray = intArrayOf(), var error: String = "", val project: Project = Project(), val filename: String = "") {
+    fun json() = JSONObject().put("id",id).put("clips",JSONArray(clips.map{it.json()})).put("options",options.json()).put("state",state).put("samples",samples).put("peaks",JSONArray(peaks.toList())).put("error",error).put("project",project.json()).put("filename",filename)
     companion object {
         fun read(j: JSONObject): Job {
             val a=j.getJSONArray("clips"); val p=j.getJSONArray("peaks")
-            return Job(j.getString("id"),List(a.length()){Clip.read(a.getJSONObject(it))},Options.read(j.getJSONObject("options")),j.getString("state").let{if(it=="working") "queued" else it},0,j.optLong("samples"),IntArray(p.length()){p.getInt(it)},j.optString("error"),Project.read(j.optJSONObject("project")))
+            return Job(j.getString("id"),List(a.length()){Clip.read(a.getJSONObject(it))},Options.read(j.getJSONObject("options")),j.getString("state").let{if(it=="working") "queued" else it},0,j.optLong("samples"),IntArray(p.length()){p.getInt(it)},j.optString("error"),Project.read(j.optJSONObject("project")),j.optString("filename"))
         }
     }
 }
@@ -42,7 +42,10 @@ object Store {
     var revision = 0L
     private var initialized = false
     fun pcm(id: String) = File(root,"clips/$id.pcm")
-    fun ogg(id: String) = File(root,"recordings/$id.ogg")
+    @Synchronized fun ogg(id: String): File {
+        val name=jobs.firstOrNull{it.id==id}?.filename.orEmpty()
+        return File(root,"recordings/" + if(name.isNotEmpty() && File(name).name==name) name else "$id.ogg")
+    }
     @Synchronized fun init(context: Context) {
         if(initialized) return
         root=context.filesDir
@@ -85,7 +88,11 @@ object Store {
     }
     @Synchronized fun make(): Job? {
         if(recording!=null || clips.isEmpty()) return null
-        val old=clips.toList(); val job=Job(newId(),old,options,project=project)
+        val old=clips.toList()
+        val base=RecordingName.base(project,System.currentTimeMillis())
+        var name="$base.ogg"; var suffix=2
+        while(jobs.any{it.filename==name} || File(root,"recordings/$name").exists()) {name="$base-${suffix++}.ogg"}
+        val job=Job(newId(),old,options,project=project,filename=name)
         jobs.add(job); clips.clear()
         try {save()} catch(e:Exception){jobs.remove(job);clips.addAll(old);throw e}
         return job

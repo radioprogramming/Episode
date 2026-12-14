@@ -15,7 +15,10 @@
                 <ImageView android:id="@+id/projectImage" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Project cover" />
                 <TextView android:id="@+id/imageHint" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:text="＋\nChoose image" android:textSize="26sp" android:textColor="#4779C8" />
             </FrameLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
             <Button android:id="@+id/removeImage" android:layout_width="wrap_content" android:layout_height="48dp" android:text="Remove image" />
+            <Button android:id="@+id/imageBW" android:layout_width="wrap_content" android:layout_height="48dp" android:text="BW" />
+            </LinearLayout>
             <TextView android:id="@+id/projectStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13sp" android:accessibilityLiveRegion="polite" />
         </LinearLayout>
     </ScrollView>

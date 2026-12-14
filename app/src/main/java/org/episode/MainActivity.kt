@@ -115,7 +115,7 @@ class MainActivity: Activity() {
         }
         make.setOnClickListener {
             stopPlayer()
-            try {if(Store.make()!=null){service("WORK");show("recordings")}}catch(e:Exception){toast("Cannot create job: ${e.message}")}
+            if(synchronized(Store){Store.options.autoProject}) startActivityForResult(Intent(this,ProjectActivity::class.java), 42) else makeRecording()
         }
         findViewById<Button>(R.id.clear).setOnClickListener {
             if(touchHeld || dragging!=null || synchronized(Store){Store.recording!=null}) return@setOnClickListener
@@ -143,6 +143,15 @@ class MainActivity: Activity() {
         refresh()
         handler.removeCallbacks(tick);if(resumed)handler.post(tick)
     }
+    @Deprecated("Platform activity results avoid AndroidX")
+    override fun onActivityResult(requestCode:Int, resultCode:Int, data:Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==42 && resultCode==RESULT_OK)makeRecording()
+    }
+    private fun makeRecording() {
+        try { if(Store.make()!=null) {service("WORK");show("recordings");scroll.post{scroll.fullScroll(View.FOCUS_DOWN)}} }
+        catch(e:Exception){toast("Cannot create job: ${e.message}")}
+    }
     private fun settings() {
         setContentView(R.layout.settings)
         val content=findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
@@ -151,6 +160,7 @@ class MainActivity: Activity() {
         val o=synchronized(Store){Store.options}
         val bit=findViewById<SeekBar>(R.id.bit);val norm=findViewById<SeekBar>(R.id.norm);val overlap=findViewById<SeekBar>(R.id.overlap)
         bit.progress=o.bitrate-10;norm.progress=o.normalization;overlap.progress=o.overlap
+        val autoProject=findViewById<CheckBox>(R.id.autoProject);autoProject.isChecked=o.autoProject
         fun labels(){
             findViewById<TextView>(R.id.bitLabel).text="OPUS bitrate: ${bit.progress+10} kbps  (10–150)"
             findViewById<TextView>(R.id.normLabel).text="Normalization: ${norm.progress}  (0 = off, 10 = fast)"
@@ -163,7 +173,7 @@ class MainActivity: Activity() {
         bit.setOnSeekBarChangeListener(listener);norm.setOnSeekBarChangeListener(listener);overlap.setOnSeekBarChangeListener(listener);labels()
         findViewById<Button>(R.id.cancel).setOnClickListener{show("episodes")}
         findViewById<Button>(R.id.save).setOnClickListener{
-            try{synchronized(Store){Store.options=Options(bit.progress+10,norm.progress,overlap.progress);Store.save()};show("episodes")}catch(e:Exception){toast("Save failed: ${e.message}")}
+            try{synchronized(Store){Store.options=Options(bit.progress+10,norm.progress,overlap.progress,autoProject.isChecked);Store.save()};show("episodes")}catch(e:Exception){toast("Save failed: ${e.message}")}
         }
     }
     private fun refresh() {
@@ -211,10 +221,10 @@ class MainActivity: Activity() {
                     if(action==1001 || action==1002){synchronized(Store){val old=Store.clips.indexOf(clip);val dest=(old+if(action==1001)-1 else 1).coerceIn(0,Store.clips.lastIndex);if(Store.recording==null){Store.clips.removeAt(old);Store.clips.add(dest,clip);Store.save()}};refresh();return true};return super.performAccessibilityAction(host,action,args)
                 }
             }
-        }else Store.jobs.forEachIndexed{index,job->
+        }else Store.jobs.forEach{job->
             val row=addRow(job.id);val done=job.state=="done"
             if(done)bindWave(row,job.id,true)
-            row.findViewById<TextView>(R.id.label).text="RECORDING ${index+1} · ${job.options.bitrate} kbps"
+            row.findViewById<TextView>(R.id.label).text="${job.project.title.ifBlank { "Untitled" }} (${job.project.author.ifBlank { "Unknown" }})"
             row.findViewById<View>(R.id.wave).visibility=if(done)View.VISIBLE else View.GONE
             row.findViewById<View>(R.id.progress).visibility=if(done)View.GONE else View.VISIBLE
             row.findViewById<Button>(R.id.play).apply{isEnabled=done;setOnClickListener{play(job.id,true)}}
@@ -222,7 +232,7 @@ class MainActivity: Activity() {
             row.findViewById<Button>(R.id.delete).apply{
                 isEnabled=done || job.state=="error"
                 setOnClickListener{confirm("Delete recording?",if(job.state=="error")"This also deletes the source episodes of this failed job." else null){
-                    stopPlayer();synchronized(Store){Store.jobs.remove(job);Store.save();Store.ogg(job.id).delete();job.clips.forEach{Store.pcm(it.id).delete()}};refresh()
+                    stopPlayer();synchronized(Store){val output=Store.ogg(job.id);Store.jobs.remove(job);Store.save();output.delete();job.clips.forEach{Store.pcm(it.id).delete()}};refresh()
                 }}
             }
             row.setOnLongClickListener{

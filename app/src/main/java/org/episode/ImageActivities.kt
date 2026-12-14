@@ -45,6 +45,7 @@ class ProjectActivity:ImageActivity() {
         findViewById<Button>(R.id.projectSave).setOnClickListener{save()}
         findViewById<View>(R.id.imageChooser).setOnClickListener{if(!busy)choose()}
         findViewById<Button>(R.id.removeImage).setOnClickListener{selected="";preview()}
+        findViewById<Button>(R.id.imageBW).setOnClickListener{blackAndWhite()}
         preview()
     }
     override fun onSaveInstanceState(out:Bundle) {
@@ -62,11 +63,33 @@ class ProjectActivity:ImageActivity() {
         findViewById<ImageView>(R.id.projectImage).setImageBitmap(bitmap)
         findViewById<View>(R.id.imageHint).visibility=if(bitmap==null)View.VISIBLE else View.GONE
         findViewById<View>(R.id.removeImage).visibility=if(bitmap==null)View.GONE else View.VISIBLE
+        findViewById<View>(R.id.imageBW).visibility=if(bitmap==null)View.GONE else View.VISIBLE
     }
     private fun setBusy(value:Boolean,text:String="") {
         busy=value
-        for(id in intArrayOf(R.id.projectSave,R.id.projectCancel,R.id.projectBack,R.id.removeImage,R.id.imageChooser))findViewById<View>(id).isEnabled=!value
+        for(id in intArrayOf(R.id.projectSave,R.id.projectCancel,R.id.projectBack,R.id.removeImage,R.id.imageBW,R.id.imageChooser))findViewById<View>(id).isEnabled=!value
         findViewById<TextView>(R.id.projectStatus).text=text
+    }
+    private fun blackAndWhite() {
+        val source=selectedFile()?.takeIf{it.isFile}?:return
+        setBusy(true,"Converting image…")
+        worker.execute {
+            val temp=File(session,"bw-new.jpg")
+            try {
+                val bitmap=BitmapFactory.decodeFile(source.path)?:error("Cannot decode cover")
+                try {
+                    val result=android.graphics.Bitmap.createBitmap(bitmap.width,bitmap.height,android.graphics.Bitmap.Config.ARGB_8888)
+                    try {
+                        val matrix=android.graphics.ColorMatrix().apply{setSaturation(0f)}
+                        val paint=android.graphics.Paint().apply{colorFilter=android.graphics.ColorMatrixColorFilter(matrix)}
+                        android.graphics.Canvas(result).drawBitmap(bitmap,0f,0f,paint)
+                        temp.outputStream().use{check(result.compress(android.graphics.Bitmap.CompressFormat.JPEG,94,it)){"Cannot save image"}}
+                    } finally {result.recycle()}
+                } finally {bitmap.recycle()}
+                check(temp.renameTo(File(session,"draft.jpg"))){"Cannot commit image"}
+                ui.post{if(!isDestroyed){selected="draft.jpg";setBusy(false);preview()}}
+            }catch(e:Throwable){temp.delete();ui.post{if(!isDestroyed){setBusy(false);error(e)}}}
+        }
     }
     private fun choose() {
         AlertDialog.Builder(this).setTitle("Choose image").setItems(arrayOf("Gallery","Camera")){_,which->
@@ -129,7 +152,7 @@ class ProjectActivity:ImageActivity() {
                     try{Store.save()}catch(e:Exception){Store.project=old;throw e}
                     Store.cleanCovers()
                 }
-                ui.post{session.deleteRecursively();finish()}
+                ui.post{session.deleteRecursively();setResult(RESULT_OK);finish()}
             }catch(e:Exception){created?.delete();ui.post{if(!isDestroyed){setBusy(false);error(e)}}}
         }
     }
